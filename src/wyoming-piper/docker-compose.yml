@@ -1,0 +1,150 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Wyoming Piper text-to-speech
+    # server (Wyoming protocol, for
+    # Home Assistant and compatible
+    # clients), packaged unmodified
+    # from the official
+    # rhasspy/wyoming-piper Docker Hub
+    # image, pinned to the 2.5.5 tag
+    # for amd64 and arm64 (verified
+    # from the Docker Hub API), not
+    # latest. Wyoming Piper is MIT
+    # licensed (see
+    # upstream-LICENSE.txt); the
+    # bundled Piper engine
+    # (piper-tts) is GPL-3.0-or-later
+    # and other bundled components
+    # keep their own open source
+    # licences. The Wyoming, Piper
+    # and Rhasspy names are
+    # trademarks of their owners (see
+    # the .lang, disclosed in all 26
+    # languages). One container, one
+    # published port, no external
+    # database: voice models live in
+    # the app data folder below. The
+    # image's optional voice
+    # management web UI (port 5000)
+    # is not enabled or published.
+    image: rhasspy/wyoming-piper:2.5.5
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # Wyoming protocol TCP port
+    # (10200 inside the container) at
+    # <NAS>:18555. There is no
+    # authentication in the Wyoming
+    # protocol and no fixed default
+    # credentials are shipped:
+    # anyone who can reach this port
+    # can request speech synthesis
+    # and trigger voice downloads.
+    # The protocol is unencrypted;
+    # trusted LAN only, never expose
+    # it to the internet. This is not
+    # a web page; connect a Wyoming
+    # client such as Home Assistant
+    # to this host and port.
+    ports:
+      - "18555:10200"
+    # App data folder: data holds
+    # the downloaded voice models
+    # (/data, the upstream data and
+    # download directory). Back the
+    # folder up; deleting it deletes
+    # the downloaded voices, which
+    # are then downloaded again on
+    # next start or request.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # No credentials are set here.
+    # HOME points at the data volume
+    # so the unprivileged server
+    # user has a writable home.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+      - HOME=/data
+    # The official image has no
+    # unprivileged user, so the
+    # wrapper below starts as root
+    # only to create the data folder
+    # and set its ownership, then
+    # drops to the unprivileged
+    # nobody user 65534:65534 before
+    # starting the server. No
+    # privileged mode, host
+    # networking or device access is
+    # needed.
+    # Third-party connection
+    # disclosure: on first start the
+    # default voice
+    # en_US-ljspeech-medium (LJ
+    # Speech dataset, public domain
+    # per its model card) is
+    # downloaded from
+    # huggingface.co/rhasspy/
+    # piper-voices, and any other
+    # catalog voice a client
+    # requests is downloaded from
+    # the same place on first use;
+    # each voice model has its own
+    # dataset licence (see its
+    # MODEL_CARD there; some voices
+    # are research-only), so check
+    # it before use. Only the voice
+    # name and NAS source IP are
+    # sent; synthesized text stays
+    # on the NAS. No analytics or
+    # telemetry. Privacy: downloaded
+    # voices live in the app data
+    # folder on this NAS; anyone who
+    # can read that folder can read
+    # them. This is disclosed in the
+    # .lang in all 26 languages.
+    # Entrypoint wrapper: creates
+    # /data, gives it to
+    # 65534:65534, then execs the
+    # (with a root fallback only if
+    # the drop is impossible)
+    # official image entrypoint
+    # (bash docker_run.sh, which
+    # binds tcp://0.0.0.0:10200 with
+    # --data-dir /data) as nobody
+    # with the default voice
+    # en_US-ljspeech-medium. The web
+    # UI stays off (upstream opt-in
+    # flags are not passed) and
+    # zeroconf discovery stays off.
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /data
+        chown 65534:65534 /data 2>/dev/null || true
+        if setpriv --reuid=65534 --regid=65534 --clear-groups true 2>/dev/null; then
+          exec setpriv --reuid=65534 --regid=65534 --clear-groups bash docker_run.sh --voice en_US-ljspeech-medium
+        fi
+        exec bash docker_run.sh --voice en_US-ljspeech-medium
+    # Healthcheck: the official
+    # image's own probe module,
+    # which connects to the Wyoming
+    # server on port 10200.
+    # start_period covers the
+    # first-start voice download
+    # (about 63 MB) before the
+    # server starts listening.
+    healthcheck:
+      test: ["CMD", "/usr/src/.venv/bin/python3", "-m", "wyoming_piper.health_check"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 300s
+
+x-app-meta:
+  web:
+    port: 18555
+    protocol: http
