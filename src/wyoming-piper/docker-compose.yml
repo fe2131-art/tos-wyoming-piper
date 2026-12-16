@@ -68,13 +68,10 @@ services:
       - no_proxy=127.0.0.1,localhost
       - HOME=/data
     # The official image has no
-    # unprivileged user, so the
-    # wrapper below starts as root
-    # only to create the data folder
-    # and set its ownership, then
-    # drops to the unprivileged
-    # nobody user 65534:65534 before
-    # starting the server. No
+    # unprivileged user, so this
+    # package runs the server
+    # directly as the unprivileged
+    # nobody user 65534:65534. No
     # privileged mode, host
     # networking or device access is
     # needed.
@@ -105,11 +102,8 @@ services:
     # them. This is disclosed in the
     # .lang in all 26 languages.
     # Entrypoint wrapper: creates
-    # /data, gives it to
-    # 65534:65534, then execs the
-    # (with a root fallback only if
-    # the drop is impossible)
-    # official image entrypoint
+    # /data, then directly execs
+    # the official image entrypoint
     # (bash docker_run.sh, which
     # binds tcp://0.0.0.0:10200 with
     # --data-dir /data) as nobody
@@ -118,16 +112,12 @@ services:
     # UI stays off (upstream opt-in
     # flags are not passed) and
     # zeroconf discovery stays off.
-    user: "0:0"
+    user: "65534:65534"
     entrypoint:
       - /bin/sh
       - -c
       - |
         mkdir -p /data
-        chown 65534:65534 /data 2>/dev/null || true
-        if setpriv --reuid=65534 --regid=65534 --clear-groups true 2>/dev/null; then
-          exec setpriv --reuid=65534 --regid=65534 --clear-groups bash docker_run.sh --voice en_US-ljspeech-medium
-        fi
         exec bash docker_run.sh --voice en_US-ljspeech-medium
     # Healthcheck: the official
     # image's own probe module,
